@@ -52,6 +52,15 @@ ${RESET_CAUSE}                      0x00
 ${CLEAR_RESET_CAUSE}                0x04
 ${RETENTION}                        0x10
 
+${RTC_ALARM}                        0x20
+${RTC_INTERRUPT_CONTROL}            0x38
+${RTC_INTERRUPT_STATUS}             0x3C
+${RTC_INTERRUPT_CLEAR}              0x40
+${RTC_LOAD}                         0x44
+${RTC_MILLISECOND}                  0x48
+${RTC_ALARM_MILLISECOND}            0x4C
+${RTC_COMBINED_INTERRUPT}           0x40
+
 ${FIFO_SIZE}                        32
 # 115200 8N1: 10 bits of 34 6/8 * 8 cycles of 32 MHz
 ${FRAME_US}                         86.875
@@ -165,6 +174,25 @@ Reset Should Leave
     Register Should Be              dpd  ${RESET_CAUSE}  ${cause}
     Register Should Be              dpd  ${RETENTION}  ${retained}
     Register Should Be              gpio  ${GPIO_SET_OUTPUT}  ${outputs}
+
+# Units are given from the year to the second
+Write Date
+    [Arguments]                     ${register}  @{units}
+    FOR  ${index}  ${unit}  IN ENUMERATE  @{units}
+        Execute Command             rtc WriteDoubleWord ${{ ${register} + 4 * (5 - ${index}) }} ${unit}
+    END
+
+Set Calendar
+    [Arguments]                     @{units}  ${millisecond}=0
+    Write Date                      0  @{units}
+    Execute Command                 rtc WriteDoubleWord ${RTC_MILLISECOND} ${millisecond}
+    Execute Command                 rtc WriteDoubleWord ${RTC_LOAD} 1
+
+Calendar Should Be
+    [Arguments]                     @{units}
+    FOR  ${index}  ${unit}  IN ENUMERATE  @{units}
+        Register Should Be          rtc  ${{ 4 * (5 - ${index}) }}  ${unit}
+    END
 
 *** Test Cases ***
 Core Should Boot From Flash And Print On UART
@@ -460,3 +488,44 @@ Resets Should Leave Their Causes
     Reset Should Leave              dpd PinReset  0x702  0  0
     Reset Should Leave              dpd PowerOnReset  0x701  0  0
     Reset Should Leave              machine Reset  0x701  0  0
+
+RTC Should Keep Calendar
+    Create Machine
+    Boot Program                    loop: b loop
+    Calendar Should Be              0x00  0x01  0x01  0x00  0x00  0x00
+    Set Calendar                    0x24  0x02  0x28  0x23  0x59  0x59  millisecond=0x750
+    Run For Milliseconds            249.5
+    Calendar Should Be              0x24  0x02  0x28  0x23  0x59  0x59
+    Register Should Be              rtc  ${RTC_MILLISECOND}  0x999
+    Run For Milliseconds            1
+    Calendar Should Be              0x24  0x02  0x29  0x00  0x00  0x00
+
+    Execute Command                 sysbus WriteDoubleWord ${AIRCR} 0x05FA0004
+    Run For Milliseconds            1
+    Calendar Should Be              0x24  0x02  0x29  0x00  0x00  0x00
+    Execute Command                 dpd PinReset
+    Run For Milliseconds            1
+    Calendar Should Be              0x00  0x01  0x01  0x00  0x00  0x00
+
+RTC Should Interrupt At Alarm
+    Create Machine
+    Boot Program                    loop: b loop
+    Set Calendar                    0x24  0x12  0x31  0x23  0x59  0x59  millisecond=0x850
+    Write Date                      ${RTC_ALARM}  0x25  0x01  0x01  0x00  0x00  0x00
+    Execute Command                 rtc WriteDoubleWord ${RTC_ALARM_MILLISECOND} 0x100
+    Execute Command                 rtc WriteDoubleWord ${RTC_INTERRUPT_CONTROL} ${RTC_COMBINED_INTERRUPT}
+    Execute Command                 rtc WriteDoubleWord ${RTC_LOAD} 2
+
+    Run For Milliseconds            249.9
+    Interrupt Should Be Unset       rtc
+    Run For Milliseconds            0.2
+    Interrupt Should Be Set         rtc
+    Register Should Be              rtc  ${RTC_INTERRUPT_STATUS}  ${RTC_COMBINED_INTERRUPT}
+    Register Should Be              rtc  ${RTC_MILLISECOND}  0x100
+    Interrupt Should Be Unset After Clearing  rtc  ${RTC_INTERRUPT_CLEAR}  0xFF
+
+    # An alarm in the past doesn't fire
+    Run For Milliseconds            1
+    Execute Command                 rtc WriteDoubleWord ${RTC_LOAD} 2
+    Run For Milliseconds            1
+    Interrupt Should Be Unset       rtc

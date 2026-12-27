@@ -51,11 +51,17 @@ gpio: GPIOPort.RT584_GPIO @ {
     systemControl: sysctrl
     IRQ -> nvic@0
 
+rtc: Timers.RT584_RTC @ {
+        sysbus 0x40004000;
+        sysbus 0x50004000
+    }
+    IRQ -> nvic@7
+
 dpd: Miscellaneous.RT584_PowerDown @ {
         sysbus 0x40005000;
         sysbus 0x50005000
     }
-    ColdReset -> gpio@32
+    ColdReset -> rtc@0 | gpio@32
 
 uart0: UART.RT584_UART @ {
         sysbus 0x40012000;
@@ -79,8 +85,6 @@ sysbus:
     init:
         Tag <0x40003000 0x1000> "sec_ctrl_ns"
         Tag <0x50003000 0x1000> "sec_ctrl_s"
-        Tag <0x40004000 0x1000> "rtc_ns"
-        Tag <0x50004000 0x1000> "rtc_s"
         Tag <0x40006000 0x1000> "pmu_ctrl_ns"
         Tag <0x50006000 0x1000> "pmu_ctrl_s"
         Tag <0x40009000 0x1000> "flash_ctrl_ns"
