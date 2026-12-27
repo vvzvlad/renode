@@ -48,6 +48,13 @@ gpio: GPIOPort.RT584_GPIO @ {
     systemControl: sysctrl
     IRQ -> nvic@0
 
+// The keys, the security attribution of memories and peripherals: written and read back only
+secctrl: Memory.ArrayMemory @ {
+        sysbus 0x40003000;
+        sysbus 0x50003000
+    }
+    size: 0x1000
+
 rtc: Timers.RT584_RTC @ {
         sysbus 0x40004000;
         sysbus 0x50004000
@@ -59,6 +66,13 @@ dpd: Miscellaneous.RT584_PowerDown @ {
         sysbus 0x50005000
     }
     ColdReset -> rtc@0 | gpio@32
+
+// The regulators and oscillators: written and read back only
+pmu: Memory.ArrayMemory @ {
+        sysbus 0x40006000;
+        sysbus 0x50006000
+    }
+    size: 0x1000
 
 flashController: MTD.RT584_FlashController @ {
         sysbus 0x40009000;
@@ -107,6 +121,13 @@ rco32k: Miscellaneous.RT584_OscillatorCalibration @ {
         sysbus 0x5001C000
     }
 
+// The calibration of the 1 MHz RC oscillator: written and read back only
+rco1m: Memory.ArrayMemory @ {
+        sysbus 0x4001F000;
+        sysbus 0x5001F000
+    }
+    size: 0x1000
+
 uart2: UART.RT584_UART @ {
         sysbus 0x40025000;
         sysbus 0x50025000
@@ -120,12 +141,6 @@ trng: Miscellaneous.RT584_TRNG @ {
 
 sysbus:
     init:
-        Tag <0x40003000 0x1000> "sec_ctrl_ns"
-        Tag <0x50003000 0x1000> "sec_ctrl_s"
-        Tag <0x40006000 0x1000> "pmu_ctrl_ns"
-        Tag <0x50006000 0x1000> "pmu_ctrl_s"
         Tag <0x4001A000 0x1000> "comm_subsystem_ns"
         Tag <0x5001A000 0x1000> "comm_subsystem_s"
-        Tag <0x4001F000 0x1000> "rco1m_cal_ns"
-        Tag <0x5001F000 0x1000> "rco1m_cal_s"
         Tag <0x70000000 0x2000> "crypto"
