@@ -46,6 +46,22 @@ ${GPIO_ENABLE_INPUT}                0x38
 ${GPIO_DISABLE_INPUT}               0x3C
 ${GPIO_PULLS_8_TO_15}               0x24
 
+${FLASH_CONTROLLER}                 0x50009000
+${FLASH_COMMAND}                    0x00
+${FLASH_ADDRESS}                    0x04
+${FLASH_START}                      0x08
+${FLASH_DATA}                       0x10
+${FLASH_MEMORY_ADDRESS}             0x14
+${FLASH_PATTERN}                    0x44
+${FLASH_UNLOCK}                     0x52414254
+${FLASH_BUSY}                       0x100
+${FLASH_READ_BYTE}                  0x00
+${FLASH_READ_PAGE}                  0x08
+${FLASH_WRITE_BYTE}                 0x10
+${FLASH_WRITE_PAGE}                 0x18
+${FLASH_ERASE_SECTOR}               0x21
+${FLASH_ERASE_BLOCK_64K}            0x24
+
 ${TIMER_LOAD}                       0x00
 ${TIMER_VALUE}                      0x04
 ${TIMER_CONTROL}                    0x08
@@ -176,6 +192,76 @@ Interrupt Should Be Unset After Clearing
 Run For Milliseconds
     [Arguments]                     ${milliseconds}
     Execute Command                 emulation RunFor "${{ "{:.9f}".format(${milliseconds} / 1e3) }}"
+
+Write Bytes
+    [Arguments]                     ${address}  ${hex}
+    ${words}=                       Evaluate  [x[0] for x in struct.iter_unpack("<I", bytes.fromhex($hex))]  modules=struct
+    FOR  ${index}  ${word}  IN ENUMERATE  @{words}
+        Execute Command             sysbus WriteDoubleWord ${{ ${address} + 4 * ${index} }} ${word}
+    END
+
+Bytes Should Be
+    [Arguments]                     ${address}  ${hex}
+    ${bytes}=                       Set Variable  ${EMPTY}
+    FOR  ${index}  IN RANGE  ${{ len($hex) // 8 }}
+        ${word}=                    Execute Command  sysbus ReadDoubleWord ${{ ${address} + 4 * ${index} }}
+        ${bytes}=                   Set Variable  ${bytes}${{ int($word, 0).to_bytes(4, "little").hex() }}
+    END
+    Should Be Equal                 ${bytes}  ${hex}
+
+Start Flash Operation
+    [Arguments]                     ${command}  ${address}=0  ${memory}=${SRAM}  ${data}=0
+    Execute Command                 flashController WriteDoubleWord ${FLASH_COMMAND} ${command}
+    Execute Command                 flashController WriteDoubleWord ${FLASH_ADDRESS} ${address}
+    Execute Command                 flashController WriteDoubleWord ${FLASH_MEMORY_ADDRESS} ${memory}
+    Execute Command                 flashController WriteDoubleWord ${FLASH_DATA} ${data}
+    Execute Command                 flashController WriteDoubleWord ${FLASH_PATTERN} ${FLASH_UNLOCK}
+    Execute Command                 flashController WriteDoubleWord ${FLASH_START} 1
+
+Flash Operation Should Take
+    [Arguments]                     ${milliseconds}
+    Run For Milliseconds            ${{ ${milliseconds} * 0.98 }}
+    Register Should Be              flashController  ${FLASH_START}  ${FLASH_BUSY}
+    Run For Milliseconds            ${{ ${milliseconds} * 0.04 }}
+    Register Should Be              flashController  ${FLASH_START}  0
+
+# The barrier ends the translation block, only then the core stops
+Flash Operation Of Core
+    [Arguments]                     ${command}  ${address}=0  ${memory}=${SRAM}  ${data}=0
+    ${program}=                     Catenate  SEPARATOR=\n
+    ...                             movs r1, #${command}
+    ...                             str r1, [r0, #${FLASH_COMMAND}]
+    ...                             ldr r1, =${address}
+    ...                             str r1, [r0, #${FLASH_ADDRESS}]
+    ...                             ldr r1, =${memory}
+    ...                             str r1, [r0, #${FLASH_MEMORY_ADDRESS}]
+    ...                             movs r1, #${data}
+    ...                             str r1, [r0, #${FLASH_DATA}]
+    ...                             ldr r1, =${FLASH_UNLOCK}
+    ...                             str r1, [r0, #${FLASH_PATTERN}]
+    ...                             movs r1, #1
+    ...                             str r1, [r0, #${FLASH_START}]
+    ...                             isb
+    RETURN                          ${program}
+
+Boot Program Which Counts After
+    [Arguments]                     @{operations}
+    ${operations}=                  Catenate  SEPARATOR=\n  @{operations}
+    ${program}=                     Catenate  SEPARATOR=\n
+    ...                             ldr r0, =${FLASH_CONTROLLER}
+    ...                             ${operations}
+    ...                             ldr r0, =${COUNTER}
+    ...                             movs r1, #0
+    ...                             loop:
+    ...                             adds r1, #1
+    ...                             str r1, [r0]
+    ...                             b loop
+    Execute Command                 sysbus WriteDoubleWord ${COUNTER} 0
+    Boot Program                    ${program}
+
+Get Count
+    ${count}=                       Execute Command  sysbus ReadDoubleWord ${COUNTER}
+    RETURN                          ${{ int($count, 0) }}
 
 Reset Should Leave
     [Arguments]                     ${command}  ${cause}  ${retained}  ${outputs}
@@ -492,6 +578,105 @@ GPIO Interrupt Should Outlast Software Reset
     # Pin 9 is pulled up again
     Register Should Be              gpio  ${GPIO_LEVELS}  0x200
     Register Should Be              sysbus  ${COUNTER}  1
+
+Flash Should Be Read Only In Non-secure Alias
+    Create Machine
+    Execute Command                 sysbus WriteDoubleWord ${FLASH} 0xCAFE0001
+
+    Execute Command                 sysbus WriteDoubleWord 0x0 0
+    Register Should Be              sysbus  0x0  0xCAFE0001
+
+Flash Controller Should Program And Erase
+    Create Machine
+    Execute Command                 flash FillWithConstantByte 0xFF
+    Boot Program                    loop: b loop
+    Write Bytes                     ${SRAM}  ${{ bytes(range(256)).hex() }}
+
+    # The lowest bits of the address of a page don't count
+    Start Flash Operation           ${FLASH_WRITE_PAGE}  0x20180
+    Flash Operation Should Take     1
+    Bytes Should Be                 ${{ ${FLASH} + 0x20100 }}  ${{ bytes(range(256)).hex() }}
+    Register Should Be              sysbus  ${{ ${FLASH} + 0x200FC }}  0xFFFFFFFF
+    Register Should Be              sysbus  ${{ ${FLASH} + 0x20200 }}  0xFFFFFFFF
+
+    # Programming only clears bits
+    Start Flash Operation           ${FLASH_WRITE_BYTE}  0x20301  data=0x5A
+    Flash Operation Should Take     1
+    Start Flash Operation           ${FLASH_WRITE_BYTE}  0x20301  data=0xF0
+    Flash Operation Should Take     1
+    Register Should Be              sysbus  ${{ ${FLASH} + 0x20300 }}  0xFFFF50FF
+
+    Start Flash Operation           ${FLASH_READ_PAGE}  0x20100  memory=${{ ${SRAM} + 0x200 }}
+    Flash Operation Should Take     0.02
+    Bytes Should Be                 ${{ ${SRAM} + 0x200 }}  ${{ bytes(range(256)).hex() }}
+    Start Flash Operation           ${FLASH_READ_BYTE}  0x20142
+    Run For Milliseconds            0.01
+    Register Should Be              flashController  ${FLASH_DATA}  0x4200
+
+    Execute Command                 sysbus WriteDoubleWord ${{ ${FLASH} + 0x1FFFC }} 0
+    Execute Command                 sysbus WriteDoubleWord ${{ ${FLASH} + 0x21000 }} 0
+    Start Flash Operation           ${FLASH_ERASE_SECTOR}  0x20800
+    Flash Operation Should Take     38
+    Bytes Should Be                 ${{ ${FLASH} + 0x20100 }}  ${{ "ff" * 256 }}
+    Register Should Be              sysbus  ${{ ${FLASH} + 0x1FFFC }}  0
+    Register Should Be              sysbus  ${{ ${FLASH} + 0x21000 }}  0
+
+Flash Controller Should Need Unlock Pattern For Every Operation
+    Create Machine
+    Start Flash Operation           ${FLASH_READ_BYTE}
+    Boot Program                    loop: b loop
+    Run For Milliseconds            0.01
+
+    Execute Command                 flashController WriteDoubleWord ${FLASH_START} 1
+    Register Should Be              flashController  ${FLASH_START}  0
+
+Core Should Stand During Its Flash Operations
+    Create Machine
+    ${write_byte}=                  Flash Operation Of Core  ${FLASH_WRITE_BYTE}  0x20000  data=0x5A
+    ${write_page}=                  Flash Operation Of Core  ${FLASH_WRITE_PAGE}  0x20100
+    ${read_page}=                   Flash Operation Of Core  ${FLASH_READ_PAGE}  0x20100  memory=${{ ${SRAM} + 0x200 }}
+    Execute Command                 flash FillWithConstantByte 0xFF
+    Write Bytes                     ${SRAM}  ${{ bytes(range(256)).hex() }}
+    Boot Program Which Counts After  ${write_byte}  ${write_page}  ${read_page}
+
+    # 1 ms, 1 ms and 20 us
+    Run For Milliseconds            2.019
+    ${count}=                       Get Count
+    Should Be Equal As Integers     ${count}  0
+    Run For Milliseconds            0.003
+    ${count}=                       Get Count
+    Should Be True                  ${count} > 0
+    Register Should Be              sysbus  ${{ ${FLASH} + 0x20000 }}  0xFFFFFF5A
+    Bytes Should Be                 ${{ ${SRAM} + 0x200 }}  ${{ bytes(range(256)).hex() }}
+
+Core Should Stand During Flash Operation Started From Monitor
+    Create Machine
+    Boot Program Which Counts After
+    Run For Milliseconds            1
+    ${before}=                      Get Count
+
+    Start Flash Operation           ${FLASH_ERASE_SECTOR}  0x20000
+    Run For Milliseconds            37.999
+    ${count}=                       Get Count
+    Should Be True                  0 < ${before} <= ${count} <= ${before} + 1
+    Run For Milliseconds            0.002
+    ${count}=                       Get Count
+    Should Be True                  ${count} > ${before} + 1
+
+Reset Should Cut Flash Operation
+    Create Machine
+    ${erase}=                       Flash Operation Of Core  ${FLASH_ERASE_BLOCK_64K}  0x20000
+    Boot Program Which Counts After  ${erase}
+    Run For Milliseconds            10
+    ${count}=                       Get Count
+    Should Be Equal As Integers     ${count}  0
+
+    Boot Program Which Counts After
+    Execute Command                 machine Reset
+    Run For Milliseconds            0.01
+    Register Should Be              flashController  ${FLASH_START}  0
+    ${count}=                       Get Count
+    Should Be True                  ${count} > 0
 
 Timer Should Count Down And Go On From Load Or From Top
     Create Machine

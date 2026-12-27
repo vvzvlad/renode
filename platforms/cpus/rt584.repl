@@ -27,10 +27,7 @@ nvic: IRQControllers.NVIC @ sysbus 0xE000E000
     IRQ -> cpu@0
     SystemResetRequest -> dpd@0
 
-flash: Memory.MappedMemory @ {
-        sysbus 0x00000000;
-        sysbus 0x10000000
-    }
+flash: Memory.MappedMemory @ sysbus 0x10000000
     size: 0x100000
 
 sram: Memory.MappedMemory @ {
@@ -62,6 +59,15 @@ dpd: Miscellaneous.RT584_PowerDown @ {
         sysbus 0x50005000
     }
     ColdReset -> rtc@0 | gpio@32
+
+flashController: MTD.RT584_FlashController @ {
+        sysbus 0x40009000;
+        sysbus 0x50009000;
+        // Reads of the Non-secure alias of the flash
+        sysbus new Bus.BusMultiRegistration { address: 0x00000000; size: 0x100000; region: "flash" }
+    }
+    flash: flash
+    cpu: cpu
 
 // The 32 kHz RC oscillator halved by EN_RCO32K_DIV2 of the system control
 timer32k0: Timers.RT584_Timer32K @ {
@@ -108,8 +114,6 @@ sysbus:
         Tag <0x50003000 0x1000> "sec_ctrl_s"
         Tag <0x40006000 0x1000> "pmu_ctrl_ns"
         Tag <0x50006000 0x1000> "pmu_ctrl_s"
-        Tag <0x40009000 0x1000> "flash_ctrl_ns"
-        Tag <0x50009000 0x1000> "flash_ctrl_s"
         Tag <0x4001A000 0x1000> "comm_subsystem_ns"
         Tag <0x5001A000 0x1000> "comm_subsystem_s"
         Tag <0x4001C000 0x1000> "rco32k_cal_ns"
