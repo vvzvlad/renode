@@ -102,6 +102,11 @@ uart1: UART.RT584_UART @ {
     }
     IRQ -> nvic@17
 
+rco32k: Miscellaneous.RT584_OscillatorCalibration @ {
+        sysbus 0x4001C000;
+        sysbus 0x5001C000
+    }
+
 uart2: UART.RT584_UART @ {
         sysbus 0x40025000;
         sysbus 0x50025000
@@ -116,8 +121,6 @@ sysbus:
         Tag <0x50006000 0x1000> "pmu_ctrl_s"
         Tag <0x4001A000 0x1000> "comm_subsystem_ns"
         Tag <0x5001A000 0x1000> "comm_subsystem_s"
-        Tag <0x4001C000 0x1000> "rco32k_cal_ns"
-        Tag <0x5001C000 0x1000> "rco32k_cal_s"
         Tag <0x4001F000 0x1000> "rco1m_cal_ns"
         Tag <0x5001F000 0x1000> "rco1m_cal_s"
         Tag <0x40044A00 0x100> "trng_ns"

@@ -778,3 +778,10 @@ RTC Should Interrupt At Alarm
     Execute Command                 rtc WriteDoubleWord ${RTC_LOAD} 2
     Run For Milliseconds            1
     Interrupt Should Be Unset       rtc
+
+Oscillator Calibration Should Be Locked At Its Target
+    Create Machine
+    Register Should Be              rco32k  0x08  ${{ 128000 | 1 << 24 | 1 << 29 }}
+
+    Execute Command                 rco32k WriteDoubleWord 0x00 0x1F401
+    Register Should Be              rco32k  0x08  ${{ 0x1F401 | 1 << 24 | 1 << 29 }}
