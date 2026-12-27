@@ -46,6 +46,14 @@ ${GPIO_ENABLE_INPUT}                0x38
 ${GPIO_DISABLE_INPUT}               0x3C
 ${GPIO_PULLS_8_TO_15}               0x24
 
+${TIMER_LOAD}                       0x00
+${TIMER_VALUE}                      0x04
+${TIMER_CONTROL}                    0x08
+${TIMER_CLEAR}                      0x0C
+# Enabled, with the interrupt
+${TIMER_FREE_RUNNING}               0xA0
+${TIMER_PERIODIC}                   0xE0
+
 ${AIRCR}                            0xE000ED0C
 ${NVIC_PENDING}                     0xE000E200
 ${RESET_CAUSE}                      0x00
@@ -484,6 +492,28 @@ GPIO Interrupt Should Outlast Software Reset
     # Pin 9 is pulled up again
     Register Should Be              gpio  ${GPIO_LEVELS}  0x200
     Register Should Be              sysbus  ${COUNTER}  1
+
+Timer Should Count Down And Go On From Load Or From Top
+    Create Machine
+    Boot Program                    loop: b loop
+    FOR  ${mode}  ${next}  IN
+    ...  ${TIMER_PERIODIC}  159
+    ...  ${TIMER_FREE_RUNNING}  0xFFFFFFFF
+        Execute Command             timer32k0 WriteDoubleWord ${TIMER_LOAD} 159
+        Register Should Be          timer32k0  ${TIMER_VALUE}  159
+        Execute Command             timer32k0 WriteDoubleWord ${TIMER_CONTROL} ${mode}
+
+        # 160 ticks of 16 kHz
+        Run For Milliseconds        5.03
+        Register Should Be          timer32k0  ${TIMER_VALUE}  79
+        Run For Milliseconds        4.95
+        Interrupt Should Be Unset   timer32k0
+        Run For Milliseconds        0.03
+        Interrupt Should Be Set     timer32k0
+        Register Should Be          timer32k0  ${TIMER_VALUE}  ${next}
+        Interrupt Should Be Unset After Clearing  timer32k0  ${TIMER_CLEAR}  1
+        Execute Command             timer32k0 WriteDoubleWord ${TIMER_CONTROL} 0
+    END
 
 Resets Should Leave Their Causes
     Create Machine

@@ -63,6 +63,21 @@ dpd: Miscellaneous.RT584_PowerDown @ {
     }
     ColdReset -> rtc@0 | gpio@32
 
+// The 32 kHz RC oscillator halved by EN_RCO32K_DIV2 of the system control
+timer32k0: Timers.RT584_Timer32K @ {
+        sysbus 0x4000D000;
+        sysbus 0x5000D000
+    }
+    frequency: 16000
+    IRQ -> nvic@4
+
+timer32k1: Timers.RT584_Timer32K @ {
+        sysbus 0x4000E000;
+        sysbus 0x5000E000
+    }
+    frequency: 16000
+    IRQ -> nvic@5
+
 watchdog: Timers.RT584_Watchdog @ {
         sysbus 0x40010000;
         sysbus 0x50010000
@@ -95,10 +110,6 @@ sysbus:
         Tag <0x50006000 0x1000> "pmu_ctrl_s"
         Tag <0x40009000 0x1000> "flash_ctrl_ns"
         Tag <0x50009000 0x1000> "flash_ctrl_s"
-        Tag <0x4000D000 0x1000> "timer32k0_ns"
-        Tag <0x5000D000 0x1000> "timer32k0_s"
-        Tag <0x4000E000 0x1000> "timer32k1_ns"
-        Tag <0x5000E000 0x1000> "timer32k1_s"
         Tag <0x4001A000 0x1000> "comm_subsystem_ns"
         Tag <0x5001A000 0x1000> "comm_subsystem_s"
         Tag <0x4001C000 0x1000> "rco32k_cal_ns"
