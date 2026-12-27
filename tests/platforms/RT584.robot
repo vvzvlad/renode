@@ -28,6 +28,23 @@ ${RECEIVED_DATA_INTERRUPT}          0x01
 ${LINE_ERROR_INTERRUPT}             0x04
 ${DMA_TX_INTERRUPT}                 0x40
 
+${GPIO_LEVELS}                      0x00
+${GPIO_SET_HIGH}                    0x00
+${GPIO_INTERRUPT_STATUS}            0x04
+${GPIO_SET_LOW}                     0x04
+${GPIO_SET_OUTPUT}                  0x08
+${GPIO_SET_INPUT}                   0x0C
+${GPIO_ENABLE_INTERRUPT}            0x10
+${GPIO_DISABLE_INTERRUPT}           0x14
+${GPIO_EDGE_TRIGGERED}              0x18
+${GPIO_LEVEL_TRIGGERED}             0x1C
+${GPIO_ACTIVE_HIGH}                 0x20
+${GPIO_BOTH_EDGES}                  0x28
+${GPIO_CLEAR_INTERRUPT}             0x30
+${GPIO_ENABLE_INPUT}                0x38
+${GPIO_DISABLE_INPUT}               0x3C
+${GPIO_PULLS_8_TO_15}               0x24
+
 ${FIFO_SIZE}                        32
 # 115200 8N1: 10 bits of 34 6/8 * 8 cycles of 32 MHz
 ${FRAME_US}                         86.875
@@ -120,6 +137,15 @@ Count Polls Of Line Status In Millisecond
     Execute Command                 emulation RunFor "0.001"
     ${polls}=                       Execute Command  sysbus ReadDoubleWord ${COUNTER}
     RETURN                          ${{ int($polls, 0) }}
+
+Interrupt Should Be Unset After Clearing
+    [Arguments]                     ${peripheral}  ${register}  ${value}
+    Execute Command                 ${peripheral} WriteDoubleWord ${register} ${value}
+    Interrupt Should Be Unset       ${peripheral}
+
+Run For Milliseconds
+    [Arguments]                     ${milliseconds}
+    Execute Command                 emulation RunFor "${{ "{:.9f}".format(${milliseconds} / 1e3) }}"
 
 *** Test Cases ***
 Core Should Boot From Flash And Print On UART
@@ -261,3 +287,121 @@ System Control Should Identify Chip
     Create Machine
 
     Register Should Be              sysctrl  0x00  0x05840001
+
+GPIO Output Should Follow Its Latch
+    Create Machine                  led: Miscellaneous.LED @ gpio 21${\n}gpio: { 21 -> led@0 }
+    Boot Program                    loop: b loop
+    # An input is pulled up after a reset
+    ${state}=                       Execute Command  gpio.led State
+    Should Contain                  ${state}  True
+
+    Execute Command                 gpio WriteDoubleWord ${GPIO_SET_OUTPUT} ${{ 1 << 21 }}
+    ${state}=                       Execute Command  gpio.led State
+    Should Contain                  ${state}  False
+
+    Execute Command                 gpio WriteDoubleWord ${GPIO_SET_HIGH} ${{ 1 << 21 }}
+    ${state}=                       Execute Command  gpio.led State
+    Should Contain                  ${state}  True
+    Register Should Be              gpio  ${GPIO_LEVELS}  0
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ENABLE_INPUT} ${{ 1 << 21 }}
+    Register Should Be              gpio  ${GPIO_LEVELS}  ${{ 1 << 21 }}
+
+    Execute Command                 gpio WriteDoubleWord ${GPIO_SET_LOW} ${{ 1 << 21 }}
+    ${state}=                       Execute Command  gpio.led State
+    Should Contain                  ${state}  False
+    Register Should Be              gpio  ${GPIO_LEVELS}  0
+
+    Execute Command                 gpio WriteDoubleWord ${GPIO_SET_INPUT} ${{ 1 << 21 }}
+    Register Should Be              gpio  ${GPIO_SET_OUTPUT}  0
+    Register Should Be              gpio  ${GPIO_LEVELS}  ${{ 1 << 21 }}
+
+    Execute Command                 machine Reset
+    Run For Milliseconds            1
+    ${state}=                       Execute Command  gpio.led State
+    Should Contain                  ${state}  True
+
+GPIO Input Should Have Level Of Its Pull Until It Is Driven
+    Create Machine
+    Register Should Be              gpio  ${GPIO_LEVELS}  0
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ENABLE_INPUT} 0xFF00
+    Register Should Be              gpio  ${GPIO_LEVELS}  0xFF00
+    # Pin 9 is pulled up, 10 down, 15 up
+    Execute Command                 sysctrl WriteDoubleWord ${GPIO_PULLS_8_TO_15} 0x70000150
+    Register Should Be              gpio  ${GPIO_LEVELS}  ${{ 1 << 15 | 1 << 9 }}
+
+    Execute Command                 gpio OnGPIO 9 false
+    Execute Command                 gpio OnGPIO 10 true
+    Register Should Be              gpio  ${GPIO_LEVELS}  ${{ 1 << 15 | 1 << 10 }}
+
+GPIO Should Interrupt On Change Of Pull
+    Create Machine
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ENABLE_INPUT} ${{ 1 << 9 }}
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ENABLE_INTERRUPT} ${{ 1 << 9 }}
+    Interrupt Should Be Unset       gpio
+
+    Execute Command                 sysctrl WriteDoubleWord ${GPIO_PULLS_8_TO_15} 0x66666626
+    Interrupt Should Be Set         gpio
+
+GPIO Should Latch Edges
+    Create Machine
+    Execute Command                 gpio OnGPIO 5 true
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ENABLE_INPUT} 0x20
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ENABLE_INTERRUPT} 0x20
+
+    # A falling edge, as after a reset
+    Execute Command                 gpio OnGPIO 5 false
+    Interrupt Should Be Set         gpio
+    Register Should Be              gpio  ${GPIO_INTERRUPT_STATUS}  0x20
+    Interrupt Should Be Unset After Clearing  gpio  ${GPIO_CLEAR_INTERRUPT}  0x20
+    Execute Command                 gpio OnGPIO 5 true
+    Interrupt Should Be Unset       gpio
+
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ACTIVE_HIGH} 0x20
+    Execute Command                 gpio OnGPIO 5 false
+    Interrupt Should Be Unset       gpio
+    Execute Command                 gpio OnGPIO 5 true
+    Interrupt Should Be Set         gpio
+    Interrupt Should Be Unset After Clearing  gpio  ${GPIO_CLEAR_INTERRUPT}  0x20
+
+    Execute Command                 gpio WriteDoubleWord ${GPIO_BOTH_EDGES} 0x20
+    Execute Command                 gpio OnGPIO 5 false
+    Interrupt Should Be Set         gpio
+    Interrupt Should Be Unset After Clearing  gpio  ${GPIO_CLEAR_INTERRUPT}  0x20
+    Execute Command                 gpio OnGPIO 5 true
+    Interrupt Should Be Set         gpio
+    Interrupt Should Be Unset After Clearing  gpio  ${GPIO_CLEAR_INTERRUPT}  0x20
+
+    # A pin with the interrupt disabled latches too
+    Execute Command                 gpio WriteDoubleWord ${GPIO_DISABLE_INTERRUPT} 0x20
+    Execute Command                 gpio OnGPIO 5 false
+    Interrupt Should Be Unset       gpio
+    Register Should Be              gpio  ${GPIO_INTERRUPT_STATUS}  0x20
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ENABLE_INTERRUPT} 0x20
+    Interrupt Should Be Set         gpio
+
+GPIO Should Take Disabled Input For Low
+    Create Machine
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ENABLE_INPUT} 0x20
+    Register Should Be              gpio  ${GPIO_LEVELS}  0x20
+    Register Should Be              gpio  ${GPIO_INTERRUPT_STATUS}  0
+
+    Execute Command                 gpio WriteDoubleWord ${GPIO_DISABLE_INPUT} 0x20
+    Register Should Be              gpio  ${GPIO_LEVELS}  0
+    Register Should Be              gpio  ${GPIO_INTERRUPT_STATUS}  0x20
+
+GPIO Level Interrupt Should Last Until Level Is Gone And It Is Cleared
+    Create Machine
+    Execute Command                 gpio OnGPIO 5 true
+    FOR  ${register}  IN  ${GPIO_ENABLE_INPUT}  ${GPIO_LEVEL_TRIGGERED}  ${GPIO_ENABLE_INTERRUPT}
+        Execute Command             gpio WriteDoubleWord ${register} 0x20
+    END
+    Register Should Be              gpio  ${GPIO_EDGE_TRIGGERED}  0xFFFFFFDF
+    Register Should Be              gpio  ${GPIO_LEVEL_TRIGGERED}  0x20
+    Interrupt Should Be Unset       gpio
+
+    Execute Command                 gpio OnGPIO 5 false
+    Execute Command                 gpio WriteDoubleWord ${GPIO_CLEAR_INTERRUPT} 0x20
+    Interrupt Should Be Set         gpio
+    Execute Command                 gpio OnGPIO 5 true
+    Interrupt Should Be Set         gpio
+    Interrupt Should Be Unset After Clearing  gpio  ${GPIO_CLEAR_INTERRUPT}  0x20
