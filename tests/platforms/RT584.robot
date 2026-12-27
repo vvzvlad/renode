@@ -91,6 +91,10 @@ ${RTC_MILLISECOND}                  0x48
 ${RTC_ALARM_MILLISECOND}            0x4C
 ${RTC_COMBINED_INTERRUPT}           0x40
 
+${TRNG_STATUS}                      0x10
+${TRNG_CONTROL}                     0x20
+${TRNG_DATA}                        0x70
+
 ${FIFO_SIZE}                        32
 # 115200 8N1: 10 bits of 34 6/8 * 8 cycles of 32 MHz
 ${FRAME_US}                         86.875
@@ -785,3 +789,14 @@ Oscillator Calibration Should Be Locked At Its Target
 
     Execute Command                 rco32k WriteDoubleWord 0x00 0x1F401
     Register Should Be              rco32k  0x08  ${{ 0x1F401 | 1 << 24 | 1 << 29 }}
+
+TRNG Should Generate Numbers When Enabled
+    Create Machine
+    Register Should Be              trng  ${TRNG_STATUS}  0x102
+    Register Should Be              trng  ${TRNG_DATA}  0
+
+    Execute Command                 trng WriteDoubleWord ${TRNG_CONTROL} 3
+    Register Should Be              trng  ${TRNG_STATUS}  0x406
+    ${first}=                       Execute Command  trng ReadDoubleWord ${TRNG_DATA}
+    ${second}=                      Execute Command  trng ReadDoubleWord ${TRNG_DATA}
+    Should Not Be Equal             ${first}  ${second}
