@@ -38,6 +38,11 @@ sram: Memory.MappedMemory @ {
     }
     size: 0x30000
 
+sysctrl: Miscellaneous.RT584_SystemControl @ {
+        sysbus 0x40000000;
+        sysbus 0x50000000
+    }
+
 uart0: UART.RT584_UART @ {
         sysbus 0x40012000;
         sysbus 0x50012000
@@ -58,8 +63,6 @@ uart2: UART.RT584_UART @ {
 
 sysbus:
     init:
-        Tag <0x40000000 0x1000> "sysctrl_ns"
-        Tag <0x50000000 0x1000> "sysctrl_s"
         Tag <0x40001000 0x1000> "gpio_ns"
         Tag <0x50001000 0x1000> "gpio_s"
         Tag <0x40003000 0x1000> "sec_ctrl_ns"

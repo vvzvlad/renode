@@ -256,3 +256,8 @@ Core Should Skip Time When Polling UART
     Create Machine                  uart1: { pollingSkipMicroseconds: 20 }
     ${polls}=                       Count Polls Of Line Status In Millisecond
     Should Be True                  40 <= ${polls} <= 51
+
+System Control Should Identify Chip
+    Create Machine
+
+    Register Should Be              sysctrl  0x00  0x05840001
