@@ -25,6 +25,7 @@ nvic: IRQControllers.NVIC @ sysbus 0xE000E000
     priorityMask: 0xE0
     systickFrequency: 32000000
     IRQ -> cpu@0
+    SystemResetRequest -> dpd@0
 
 flash: Memory.MappedMemory @ {
         sysbus 0x00000000;
@@ -50,6 +51,12 @@ gpio: GPIOPort.RT584_GPIO @ {
     systemControl: sysctrl
     IRQ -> nvic@0
 
+dpd: Miscellaneous.RT584_PowerDown @ {
+        sysbus 0x40005000;
+        sysbus 0x50005000
+    }
+    ColdReset -> gpio@32
+
 uart0: UART.RT584_UART @ {
         sysbus 0x40012000;
         sysbus 0x50012000
@@ -74,8 +81,6 @@ sysbus:
         Tag <0x50003000 0x1000> "sec_ctrl_s"
         Tag <0x40004000 0x1000> "rtc_ns"
         Tag <0x50004000 0x1000> "rtc_s"
-        Tag <0x40005000 0x1000> "dpd_ctrl_ns"
-        Tag <0x50005000 0x1000> "dpd_ctrl_s"
         Tag <0x40006000 0x1000> "pmu_ctrl_ns"
         Tag <0x50006000 0x1000> "pmu_ctrl_s"
         Tag <0x40009000 0x1000> "flash_ctrl_ns"

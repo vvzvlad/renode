@@ -34,6 +34,7 @@ ${GPIO_INTERRUPT_STATUS}            0x04
 ${GPIO_SET_LOW}                     0x04
 ${GPIO_SET_OUTPUT}                  0x08
 ${GPIO_SET_INPUT}                   0x0C
+${GPIO_OUTPUT_LATCH}                0x0C
 ${GPIO_ENABLE_INTERRUPT}            0x10
 ${GPIO_DISABLE_INTERRUPT}           0x14
 ${GPIO_EDGE_TRIGGERED}              0x18
@@ -44,6 +45,12 @@ ${GPIO_CLEAR_INTERRUPT}             0x30
 ${GPIO_ENABLE_INPUT}                0x38
 ${GPIO_DISABLE_INPUT}               0x3C
 ${GPIO_PULLS_8_TO_15}               0x24
+
+${AIRCR}                            0xE000ED0C
+${NVIC_PENDING}                     0xE000E200
+${RESET_CAUSE}                      0x00
+${CLEAR_RESET_CAUSE}                0x04
+${RETENTION}                        0x10
 
 ${FIFO_SIZE}                        32
 # 115200 8N1: 10 bits of 34 6/8 * 8 cycles of 32 MHz
@@ -146,6 +153,18 @@ Interrupt Should Be Unset After Clearing
 Run For Milliseconds
     [Arguments]                     ${milliseconds}
     Execute Command                 emulation RunFor "${{ "{:.9f}".format(${milliseconds} / 1e3) }}"
+
+Reset Should Leave
+    [Arguments]                     ${command}  ${cause}  ${retained}  ${outputs}
+    Execute Command                 dpd WriteDoubleWord ${CLEAR_RESET_CAUSE} 1
+    Execute Command                 dpd WriteDoubleWord ${RETENTION} 0x415A5550
+    Execute Command                 gpio WriteDoubleWord ${GPIO_SET_OUTPUT} 1
+    Register Should Be              dpd  ${RESET_CAUSE}  0x700
+    Execute Command                 ${command}
+    Run For Milliseconds            1
+    Register Should Be              dpd  ${RESET_CAUSE}  ${cause}
+    Register Should Be              dpd  ${RETENTION}  ${retained}
+    Register Should Be              gpio  ${GPIO_SET_OUTPUT}  ${outputs}
 
 *** Test Cases ***
 Core Should Boot From Flash And Print On UART
@@ -405,3 +424,39 @@ GPIO Level Interrupt Should Last Until Level Is Gone And It Is Cleared
     Execute Command                 gpio OnGPIO 5 true
     Interrupt Should Be Set         gpio
     Interrupt Should Be Unset After Clearing  gpio  ${GPIO_CLEAR_INTERRUPT}  0x20
+
+GPIO Interrupt Should Outlast Software Reset
+    Create Machine
+    # The interrupt is Secure, so only the core sees it pending
+    ${program}=                     Catenate  SEPARATOR=\n
+    ...                             ldr r0, =${NVIC_PENDING}
+    ...                             ldr r1, =${COUNTER}
+    ...                             loop:
+    ...                             ldr r2, [r0]
+    ...                             str r2, [r1]
+    ...                             b loop
+    Boot Program                    ${program}
+    Execute Command                 gpio WriteDoubleWord ${GPIO_SET_HIGH} 1
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ENABLE_INPUT} 0x220
+    Execute Command                 gpio WriteDoubleWord ${GPIO_ENABLE_INTERRUPT} 0x20
+    Execute Command                 gpio OnGPIO 5 false
+    Execute Command                 sysctrl WriteDoubleWord ${GPIO_PULLS_8_TO_15} 0x66666626
+    Register Should Be              gpio  ${GPIO_LEVELS}  0
+
+    Execute Command                 sysbus WriteDoubleWord ${AIRCR} 0x05FA0004
+    Run For Milliseconds            1
+    Register Should Be              gpio  ${GPIO_INTERRUPT_STATUS}  0x220
+    Register Should Be              gpio  ${GPIO_OUTPUT_LATCH}  1
+    # Pin 9 is pulled up again
+    Register Should Be              gpio  ${GPIO_LEVELS}  0x200
+    Register Should Be              sysbus  ${COUNTER}  1
+
+Resets Should Leave Their Causes
+    Create Machine
+    Boot Program                    loop: b loop
+    Register Should Be              dpd  ${RESET_CAUSE}  0x701
+
+    Reset Should Leave              sysbus WriteDoubleWord ${AIRCR} 0x05FA0004  0x720  0x415A5550  1
+    Reset Should Leave              dpd PinReset  0x702  0  0
+    Reset Should Leave              dpd PowerOnReset  0x701  0  0
+    Reset Should Leave              machine Reset  0x701  0  0
