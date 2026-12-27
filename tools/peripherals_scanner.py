@@ -214,6 +214,7 @@ def try_get_category(platform):
         "ri5cy":   "OTHER RISC-V",
         "riscv_verilated_uartlite":    "OTHER RISC-V",
         "riscv_virt":   "OTHER RISC-V",
+        "rt584": "RAFAEL",
         "s32k118": "NXP S32K",
         "sam4s": "MICROCHIP",
         "sam4s16c": "MICROCHIP",

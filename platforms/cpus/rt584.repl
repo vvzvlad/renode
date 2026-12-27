@@ -1,0 +1,89 @@
+// Rafael Micro RT584, also sold as Trident T32CZ20.
+// Bit 28 of an address selects the Secure alias of the same memory or peripheral.
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m33"
+    nvic: nvic
+    enableTrustZone: true
+    numberOfSAURegions: 8
+    numberOfIDAURegions: 4
+    // Memory outside of the IDAU regions is Secure. The regions don't survive a reset of the core.
+    init:
+        IDAUEnabled true
+        SetIDAURegion 0 0x00000000 0x0FFFFFFF true false
+        SetIDAURegion 1 0x20000000 0x2FFFFFFF true false
+        SetIDAURegion 2 0x40000000 0x4FFFFFFF true false
+        SetIDAURegion 3 0x60000000 0x6FFFFFFF true false
+    reset:
+        IDAUEnabled true
+        SetIDAURegion 0 0x00000000 0x0FFFFFFF true false
+        SetIDAURegion 1 0x20000000 0x2FFFFFFF true false
+        SetIDAURegion 2 0x40000000 0x4FFFFFFF true false
+        SetIDAURegion 3 0x60000000 0x6FFFFFFF true false
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xE0
+    systickFrequency: 32000000
+    IRQ -> cpu@0
+
+flash: Memory.MappedMemory @ {
+        sysbus 0x00000000;
+        sysbus 0x10000000
+    }
+    size: 0x100000
+
+sram: Memory.MappedMemory @ {
+        sysbus 0x20000000;
+        sysbus 0x30000000
+    }
+    size: 0x30000
+
+uart0: UART.RT584_UART @ {
+        sysbus 0x40012000;
+        sysbus 0x50012000
+    }
+    IRQ -> nvic@16
+
+uart1: UART.RT584_UART @ {
+        sysbus 0x40013000;
+        sysbus 0x50013000
+    }
+    IRQ -> nvic@17
+
+uart2: UART.RT584_UART @ {
+        sysbus 0x40025000;
+        sysbus 0x50025000
+    }
+    IRQ -> nvic@18
+
+sysbus:
+    init:
+        Tag <0x40000000 0x1000> "sysctrl_ns"
+        Tag <0x50000000 0x1000> "sysctrl_s"
+        Tag <0x40001000 0x1000> "gpio_ns"
+        Tag <0x50001000 0x1000> "gpio_s"
+        Tag <0x40003000 0x1000> "sec_ctrl_ns"
+        Tag <0x50003000 0x1000> "sec_ctrl_s"
+        Tag <0x40004000 0x1000> "rtc_ns"
+        Tag <0x50004000 0x1000> "rtc_s"
+        Tag <0x40005000 0x1000> "dpd_ctrl_ns"
+        Tag <0x50005000 0x1000> "dpd_ctrl_s"
+        Tag <0x40006000 0x1000> "pmu_ctrl_ns"
+        Tag <0x50006000 0x1000> "pmu_ctrl_s"
+        Tag <0x40009000 0x1000> "flash_ctrl_ns"
+        Tag <0x50009000 0x1000> "flash_ctrl_s"
+        Tag <0x4000D000 0x1000> "timer32k0_ns"
+        Tag <0x5000D000 0x1000> "timer32k0_s"
+        Tag <0x4000E000 0x1000> "timer32k1_ns"
+        Tag <0x5000E000 0x1000> "timer32k1_s"
+        Tag <0x40010000 0x1000> "wdt_ns"
+        Tag <0x50010000 0x1000> "wdt_s"
+        Tag <0x4001A000 0x1000> "comm_subsystem_ns"
+        Tag <0x5001A000 0x1000> "comm_subsystem_s"
+        Tag <0x4001C000 0x1000> "rco32k_cal_ns"
+        Tag <0x5001C000 0x1000> "rco32k_cal_s"
+        Tag <0x4001F000 0x1000> "rco1m_cal_ns"
+        Tag <0x5001F000 0x1000> "rco1m_cal_s"
+        Tag <0x40044A00 0x100> "trng_ns"
+        Tag <0x50044A00 0x100> "trng_s"
+        Tag <0x70000000 0x2000> "crypto"
