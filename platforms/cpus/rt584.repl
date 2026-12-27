@@ -63,6 +63,12 @@ dpd: Miscellaneous.RT584_PowerDown @ {
     }
     ColdReset -> rtc@0 | gpio@32
 
+watchdog: Timers.RT584_Watchdog @ {
+        sysbus 0x40010000;
+        sysbus 0x50010000
+    }
+    ResetRequest -> dpd@1
+
 uart0: UART.RT584_UART @ {
         sysbus 0x40012000;
         sysbus 0x50012000
@@ -93,8 +99,6 @@ sysbus:
         Tag <0x5000D000 0x1000> "timer32k0_s"
         Tag <0x4000E000 0x1000> "timer32k1_ns"
         Tag <0x5000E000 0x1000> "timer32k1_s"
-        Tag <0x40010000 0x1000> "wdt_ns"
-        Tag <0x50010000 0x1000> "wdt_s"
         Tag <0x4001A000 0x1000> "comm_subsystem_ns"
         Tag <0x5001A000 0x1000> "comm_subsystem_s"
         Tag <0x4001C000 0x1000> "rco32k_cal_ns"

@@ -52,6 +52,12 @@ ${RESET_CAUSE}                      0x00
 ${CLEAR_RESET_CAUSE}                0x04
 ${RETENTION}                        0x10
 
+${WATCHDOG_WINDOW}                  0x00
+${WATCHDOG_VALUE}                   0x04
+${WATCHDOG_CONTROL}                 0x08
+${WATCHDOG_KICK}                    0x0C
+${WATCHDOG_PRESCALE}                0x20
+
 ${RTC_ALARM}                        0x20
 ${RTC_INTERRUPT_CONTROL}            0x38
 ${RTC_INTERRUPT_STATUS}             0x3C
@@ -488,6 +494,34 @@ Resets Should Leave Their Causes
     Reset Should Leave              dpd PinReset  0x702  0  0
     Reset Should Leave              dpd PowerOnReset  0x701  0  0
     Reset Should Leave              machine Reset  0x701  0  0
+
+Watchdog Should Reset Unless Kicked
+    Create Machine
+    Boot Program                    loop: b loop
+    Execute Command                 dpd WriteDoubleWord ${CLEAR_RESET_CAUSE} 1
+    Execute Command                 dpd WriteDoubleWord ${RETENTION} 0x415A5550
+    Execute Command                 gpio WriteDoubleWord ${GPIO_SET_OUTPUT} 1
+    # 10 ms of ticks of 32 us
+    Execute Command                 watchdog WriteDoubleWord ${WATCHDOG_PRESCALE} 1023
+    Execute Command                 watchdog WriteDoubleWord ${WATCHDOG_WINDOW} 312
+    Execute Command                 watchdog WriteDoubleWord ${WATCHDOG_CONTROL} 0x80
+    FOR  ${i}  IN RANGE  3
+        Run For Milliseconds        8.01
+        Register Should Be          watchdog  ${WATCHDOG_VALUE}  61
+        Execute Command             watchdog WriteDoubleWord ${WATCHDOG_KICK} 0xA5A5
+    END
+    Register Should Be              dpd  ${RESET_CAUSE}  0x700
+
+    # Only the right value counts
+    Run For Milliseconds            8
+    Execute Command                 watchdog WriteDoubleWord ${WATCHDOG_KICK} 0x5A5A
+    Run For Milliseconds            1.9
+    Register Should Be              dpd  ${RESET_CAUSE}  0x700
+    Run For Milliseconds            0.2
+    Register Should Be              dpd  ${RESET_CAUSE}  0x710
+    Register Should Be              dpd  ${RETENTION}  0x415A5550
+    Register Should Be              gpio  ${GPIO_SET_OUTPUT}  1
+    Register Should Be              watchdog  ${WATCHDOG_CONTROL}  0
 
 RTC Should Keep Calendar
     Create Machine
